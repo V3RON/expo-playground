@@ -7,10 +7,10 @@ export default {
 
   runners: [
     androidPlatform({
-      name: 'pixel_8_pro',
-      device: androidEmulator('Pixel_8_Pro_API_35', {
+      name: 'pixel_6',
+      device: androidEmulator('Pixel_6_API_35', {
         apiLevel: 35,
-        profile: 'pixel_8_pro',
+        profile: 'pixel_6',
         diskSize: '1G',
         heapSize: '1G',
       }),
@@ -22,5 +22,5 @@ export default {
       bundleId: 'com.aitwar.expoplayground',
     }),
   ],
-  defaultRunner: 'pixel_8_pro',
+  defaultRunner: 'pixel_6',
 };

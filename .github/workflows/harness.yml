@@ -87,7 +87,7 @@ jobs:
       - name: Run React Native Harness
         uses: callstackincubator/react-native-harness@main
         with:
-          runner: pixel_8_pro
+          runner: pixel_6
           app: ${{ steps.android-app.outputs.path }}
           packageManager: npm
 
