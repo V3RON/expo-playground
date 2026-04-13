@@ -1,0 +1,20 @@
+diff --git a/node_modules/@react-native-harness/jest/src/harness.ts b/node_modules/@react-native-harness/jest/src/harness.ts
+index c065a49..fd01a39 100644
+--- a/node_modules/@react-native-harness/jest/src/harness.ts
++++ b/node_modules/@react-native-harness/jest/src/harness.ts
+@@ -573,7 +573,6 @@ const getHarnessInternal = async (
+ 
+     const onReady = (device: DeviceDescriptor) => {
+       crashSupervisor.markReady();
+-
+       const runId = getCurrentRunId();
+       if (!runId) {
+         return;
+@@ -812,7 +811,6 @@ const getHarnessInternal = async (
+         await flushPendingHooks();
+         activeTestFilePath = path;
+         const client = serverBridge.rpc.clients.at(-1);
+-
+         if (!client) {
+           throw new Error('No client found');
+         }

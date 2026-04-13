@@ -1,0 +1,115 @@
+diff --git a/node_modules/@react-native-harness/bridge/dist/client.js b/node_modules/@react-native-harness/bridge/dist/client.js
+index 22169e2..3526c4f 100644
+--- a/node_modules/@react-native-harness/bridge/dist/client.js
++++ b/node_modules/@react-native-harness/bridge/dist/client.js
+@@ -2,10 +2,26 @@ import { createBirpc } from 'birpc';
+ import { deserialize, serialize } from './serializer.js';
+ import { createBinaryFrame } from './binary-transfer.js';
+ const getBridgeClient = async (url, handlers) => {
+-    return new Promise((resolve) => {
++    return new Promise((resolve, reject) => {
+         const ws = new WebSocket(url);
+         ws.binaryType = 'arraybuffer';
++        let settled = false;
++        const cleanup = () => {
++            ws.removeEventListener('open', handleOpen);
++            ws.removeEventListener('error', handleError);
++            ws.removeEventListener('close', handleClose);
++        };
++        const rejectConnection = (message) => {
++            if (settled) {
++                return;
++            }
++            settled = true;
++            cleanup();
++            reject(new Error(message));
++        };
+         const handleOpen = () => {
++            settled = true;
++            cleanup();
+             const rpc = createBirpc(handlers, {
+                 post: (data) => ws.send(data),
+                 on: (handler) => {
+@@ -30,7 +46,18 @@ const getBridgeClient = async (url, handlers) => {
+             };
+             resolve(client);
+         };
+-        ws.addEventListener('open', handleOpen, { once: true });
++        const handleError = (event) => {
++            const reason = typeof event.message === 'string' && event.message.length > 0
++                ? `: ${event.message}`
++                : '';
++            rejectConnection(`Failed to connect to the Harness bridge at ${url}${reason}`);
++        };
++        const handleClose = (event) => {
++            rejectConnection(`Harness bridge connection to ${url} closed before it became ready (code ${event.code}${event.reason ? `, reason: ${event.reason}` : ''})`);
++        };
++        ws.addEventListener('open', handleOpen);
++        ws.addEventListener('error', handleError);
++        ws.addEventListener('close', handleClose);
+     });
+ };
+ export { getBridgeClient };
+diff --git a/node_modules/@react-native-harness/bridge/src/client.ts b/node_modules/@react-native-harness/bridge/src/client.ts
+index ceb3af3..2a30655 100644
+--- a/node_modules/@react-native-harness/bridge/src/client.ts
++++ b/node_modules/@react-native-harness/bridge/src/client.ts
+@@ -13,11 +13,31 @@ const getBridgeClient = async (
+   url: string,
+   handlers: BridgeClientFunctions
+ ): Promise<BridgeClient> => {
+-  return new Promise((resolve) => {
++  return new Promise((resolve, reject) => {
+     const ws = new WebSocket(url);
+     ws.binaryType = 'arraybuffer';
++    let settled = false;
++
++    const cleanup = () => {
++      ws.removeEventListener('open', handleOpen);
++      ws.removeEventListener('error', handleError);
++      ws.removeEventListener('close', handleClose);
++    };
++
++    const rejectConnection = (message: string) => {
++      if (settled) {
++        return;
++      }
++
++      settled = true;
++      cleanup();
++      reject(new Error(message));
++    };
+ 
+     const handleOpen = () => {
++      settled = true;
++      cleanup();
++
+       const rpc = createBirpc<BridgeServerFunctions, BridgeClientFunctions>(
+         handlers,
+         {
+@@ -48,7 +68,24 @@ const getBridgeClient = async (
+       resolve(client);
+     };
+ 
+-    ws.addEventListener('open', handleOpen, { once: true });
++    const handleError = (event: Event & { message?: string }) => {
++      const reason =
++        typeof event.message === 'string' && event.message.length > 0
++          ? `: ${event.message}`
++          : '';
++
++      rejectConnection(`Failed to connect to the Harness bridge at ${url}${reason}`);
++    };
++
++    const handleClose = (event: CloseEvent) => {
++      rejectConnection(
++        `Harness bridge connection to ${url} closed before it became ready (code ${event.code}${event.reason ? `, reason: ${event.reason}` : ''})`
++      );
++    };
++
++    ws.addEventListener('open', handleOpen);
++    ws.addEventListener('error', handleError);
++    ws.addEventListener('close', handleClose);
+   });
+ };
+ 

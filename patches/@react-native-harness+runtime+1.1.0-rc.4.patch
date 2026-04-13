@@ -1,0 +1,239 @@
+diff --git a/node_modules/@react-native-harness/runtime/dist/client/factory.js b/node_modules/@react-native-harness/runtime/dist/client/factory.js
+index 5e3a58b..eb6a435 100644
+--- a/node_modules/@react-native-harness/runtime/dist/client/factory.js
++++ b/node_modules/@react-native-harness/runtime/dist/client/factory.js
+@@ -10,7 +10,8 @@ import { setup } from '../render/setup.js';
+ import { runSetupFiles } from './setup-files.js';
+ import { setClient } from './store.js';
+ export const getClient = async () => {
+-    const client = await getBridgeClient(getWSServer(), {
++    const wsServer = getWSServer();
++    const client = await getBridgeClient(wsServer, {
+         runTests: async () => {
+             throw new Error('Not implemented');
+         },
+diff --git a/node_modules/@react-native-harness/runtime/dist/disableHMRWhenReady.js b/node_modules/@react-native-harness/runtime/dist/disableHMRWhenReady.js
+index 8843b4b..d332f40 100644
+--- a/node_modules/@react-native-harness/runtime/dist/disableHMRWhenReady.js
++++ b/node_modules/@react-native-harness/runtime/dist/disableHMRWhenReady.js
+@@ -1,4 +1,5 @@
+ import { Platform } from "react-native";
++const HMR_SETUP_ERROR = 'Expected HMRClient.setup() call at startup.';
+ export function disableHMRWhenReady(disable, retriesLeft, retryDelay = 10) {
+     return new Promise((resolve, reject) => {
+         if (Platform.OS === 'web') {
+@@ -12,12 +13,16 @@ export function disableHMRWhenReady(disable, retriesLeft, retryDelay = 10) {
+                 resolve();
+             }
+             catch (error) {
++                const isMissingHMRSetupError = error instanceof Error && error.message.includes(HMR_SETUP_ERROR);
+                 if (remaining > 0 &&
+-                    error instanceof Error &&
+-                    error.message.includes('Expected HMRClient.setup() call at startup.')) {
++                    isMissingHMRSetupError) {
+                     setTimeout(() => attempt(remaining - 1), retryDelay);
+                     return;
+                 }
++                if (isMissingHMRSetupError) {
++                    resolve();
++                    return;
++                }
+                 reject(error);
+             }
+         }
+diff --git a/node_modules/@react-native-harness/runtime/dist/index.d.ts b/node_modules/@react-native-harness/runtime/dist/index.d.ts
+index 680fc12..7568ecd 100644
+--- a/node_modules/@react-native-harness/runtime/dist/index.d.ts
++++ b/node_modules/@react-native-harness/runtime/dist/index.d.ts
+@@ -1,5 +1,6 @@
+ import './polyfills.js';
+ import './globals.js';
++export { createElement } from './jsx/jsx-runtime.js';
+ export { UI as ReactNativeHarness } from './ui/index.js';
+ export * from './spy/index.js';
+ export * from './expect/index.js';
+diff --git a/node_modules/@react-native-harness/runtime/dist/index.js b/node_modules/@react-native-harness/runtime/dist/index.js
+index 5b056ef..1a28af4 100644
+--- a/node_modules/@react-native-harness/runtime/dist/index.js
++++ b/node_modules/@react-native-harness/runtime/dist/index.js
+@@ -1,5 +1,6 @@
+ import './polyfills.js';
+ import './globals.js';
++export { createElement } from './jsx/jsx-runtime.js';
+ export { UI as ReactNativeHarness } from './ui/index.js';
+ export * from './spy/index.js';
+ export * from './expect/index.js';
+diff --git a/node_modules/@react-native-harness/runtime/dist/initialize.js b/node_modules/@react-native-harness/runtime/dist/initialize.js
+index bf04685..00bbc82 100644
+--- a/node_modules/@react-native-harness/runtime/dist/initialize.js
++++ b/node_modules/@react-native-harness/runtime/dist/initialize.js
+@@ -16,7 +16,17 @@ const HMRClientModule = require('react-native/Libraries/Utilities/HMRClient');
+ const HMRClient = 'default' in HMRClientModule ? HMRClientModule.default : HMRClientModule;
+ // Wait for HMRClient to be initialized
+ setTimeout(() => {
+-    void disableHMRWhenReady(() => HMRClient.disable(), 50).then(() => getClient().then((client) => client.rpc.reportReady(getDeviceDescriptor())));
++    void (async () => {
++        try {
++            await disableHMRWhenReady(() => HMRClient.disable(), 50);
++            const client = await getClient();
++            const deviceDescriptor = getDeviceDescriptor();
++            await client.rpc.reportReady(deviceDescriptor);
++        }
++        catch (error) {
++            console.error('Failed to initialize React Native Harness', error);
++        }
++    })();
+ });
+ // Re-throw fatal errors
+ ErrorUtils.setGlobalHandler((error) => {
+diff --git a/node_modules/@react-native-harness/runtime/dist/jsx/jsx-runtime.d.ts b/node_modules/@react-native-harness/runtime/dist/jsx/jsx-runtime.d.ts
+index 2ef46ab..44f3212 100644
+--- a/node_modules/@react-native-harness/runtime/dist/jsx/jsx-runtime.d.ts
++++ b/node_modules/@react-native-harness/runtime/dist/jsx/jsx-runtime.d.ts
+@@ -1,4 +1,5 @@
+ export declare const Fragment: import("react").ExoticComponent<import("react").FragmentProps>;
+ export declare function jsx(type: React.ElementType, props: unknown, key?: React.Key): React.ReactElement;
+ export declare function jsxs(type: React.ElementType, props: unknown, key?: React.Key): React.ReactElement;
++export declare function createElement(type: React.ElementType, props?: Record<string, unknown> | null, ...children: React.ReactNode[]): React.ReactElement;
+ //# sourceMappingURL=jsx-runtime.d.ts.map
+\ No newline at end of file
+diff --git a/node_modules/@react-native-harness/runtime/dist/jsx/jsx-runtime.js b/node_modules/@react-native-harness/runtime/dist/jsx/jsx-runtime.js
+index 0c26843..6ec02e9 100644
+--- a/node_modules/@react-native-harness/runtime/dist/jsx/jsx-runtime.js
++++ b/node_modules/@react-native-harness/runtime/dist/jsx/jsx-runtime.js
+@@ -1,3 +1,4 @@
++import * as React from 'react';
+ import { View } from 'react-native';
+ import * as ReactJSXRuntime from 'react/jsx-runtime';
+ import { getHarnessGlobal } from '../globals.js';
+@@ -17,3 +18,10 @@ export function jsx(type, props, key) {
+ export function jsxs(type, props, key) {
+     return wrap(type, props, key, true);
+ }
++export function createElement(type, props, ...children) {
++    const disableViewFlattening = getHarnessGlobal().disableViewFlattening;
++    if (disableViewFlattening && type === View) {
++        props = { ...props, collapsable: false };
++    }
++    return React.createElement(type, props, ...children);
++}
+diff --git a/node_modules/@react-native-harness/runtime/src/client/factory.ts b/node_modules/@react-native-harness/runtime/src/client/factory.ts
+index 20726ac..7a61396 100644
+--- a/node_modules/@react-native-harness/runtime/src/client/factory.ts
++++ b/node_modules/@react-native-harness/runtime/src/client/factory.ts
+@@ -17,7 +17,9 @@ import { runSetupFiles } from './setup-files.js';
+ import { setClient } from './store.js';
+ 
+ export const getClient = async () => {
+-  const client = await getBridgeClient(getWSServer(), {
++  const wsServer = getWSServer();
++
++  const client = await getBridgeClient(wsServer, {
+     runTests: async () => {
+       throw new Error('Not implemented');
+     },
+@@ -63,7 +65,6 @@ export const getClient = async () => {
+         bundler: bundler as Bundler,
+         evaluateModule,
+       });
+-
+       const moduleJs = await bundler.getModule(path);
+       const collectionResult = await collector.collect(async () => {
+         await runSetupFiles({
+@@ -73,7 +74,6 @@ export const getClient = async () => {
+           bundler: bundler as Bundler,
+           evaluateModule,
+         });
+-
+         // Setup automatic cleanup for rendered components
+         setup();
+         evaluateModule(moduleJs, path);
+diff --git a/node_modules/@react-native-harness/runtime/src/client/getWSServer.ts b/node_modules/@react-native-harness/runtime/src/client/getWSServer.ts
+index 79bd434..82b931d 100644
+--- a/node_modules/@react-native-harness/runtime/src/client/getWSServer.ts
++++ b/node_modules/@react-native-harness/runtime/src/client/getWSServer.ts
+@@ -11,6 +11,5 @@ export const getWSServer = (): string => {
+   }
+ 
+   const protocol = devServerUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+-
+   return `${protocol}//${devServerUrl.host}${HARNESS_BRIDGE_PATH}`;
+ };
+diff --git a/node_modules/@react-native-harness/runtime/src/collector/factory.ts b/node_modules/@react-native-harness/runtime/src/collector/factory.ts
+index a8a9dd1..4937e77 100644
+--- a/node_modules/@react-native-harness/runtime/src/collector/factory.ts
++++ b/node_modules/@react-native-harness/runtime/src/collector/factory.ts
+@@ -16,7 +16,6 @@ export const getTestCollector = (): TestCollector => {
+       });
+ 
+       const result = await collectTests(fn);
+-
+       events.emit({
+         type: 'collection-finished',
+         file: testFilePath,
+diff --git a/node_modules/@react-native-harness/runtime/src/disableHMRWhenReady.ts b/node_modules/@react-native-harness/runtime/src/disableHMRWhenReady.ts
+index 86c290b..f0d8787 100644
+--- a/node_modules/@react-native-harness/runtime/src/disableHMRWhenReady.ts
++++ b/node_modules/@react-native-harness/runtime/src/disableHMRWhenReady.ts
+@@ -1,5 +1,7 @@
+ import { Platform } from "react-native";
+ 
++const HMR_SETUP_ERROR = 'Expected HMRClient.setup() call at startup.';
++
+ export function disableHMRWhenReady(
+   disable: () => void,
+   retriesLeft: number,
+@@ -17,15 +19,24 @@ export function disableHMRWhenReady(
+         disable();
+         resolve();
+       } catch (error) {
++        const isMissingHMRSetupError =
++          error instanceof Error && error.message.includes(HMR_SETUP_ERROR);
++
+         if (
+           remaining > 0 &&
+-          error instanceof Error &&
+-          error.message.includes('Expected HMRClient.setup() call at startup.')
++          isMissingHMRSetupError
+         ) {
+           setTimeout(() => attempt(remaining - 1), retryDelay);
+           return;
+         }
+ 
++        // Expo's metro runtime does not guarantee that React Native's HMRClient
++        // is initialized, so disabling HMR is best-effort in that environment.
++        if (isMissingHMRSetupError) {
++          resolve();
++          return;
++        }
++
+         reject(error);
+       }
+     }
+diff --git a/node_modules/@react-native-harness/runtime/src/initialize.ts b/node_modules/@react-native-harness/runtime/src/initialize.ts
+index 454b0d8..bd2510f 100644
+--- a/node_modules/@react-native-harness/runtime/src/initialize.ts
++++ b/node_modules/@react-native-harness/runtime/src/initialize.ts
+@@ -22,11 +22,17 @@ const HMRClient =
+ 
+ // Wait for HMRClient to be initialized
+ setTimeout(() => {
+-  void disableHMRWhenReady(() => HMRClient.disable(), 50).then(() =>
+-    getClient().then((client) =>
+-      client.rpc.reportReady(getDeviceDescriptor())
+-    )
+-  );
++  void (async () => {
++    try {
++      await disableHMRWhenReady(() => HMRClient.disable(), 50);
++      const client = await getClient();
++
++      const deviceDescriptor = getDeviceDescriptor();
++      await client.rpc.reportReady(deviceDescriptor);
++    } catch (error) {
++      console.error('Failed to initialize React Native Harness', error);
++    }
++  })();
+ });
+ 
+ // Re-throw fatal errors

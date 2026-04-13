@@ -1,0 +1,96 @@
+diff --git a/node_modules/@react-native-harness/bundler-metro/dist/middlewares/bundle-request-middleware.js b/node_modules/@react-native-harness/bundler-metro/dist/middlewares/bundle-request-middleware.js
+index 335033c..3feec7e 100644
+--- a/node_modules/@react-native-harness/bundler-metro/dist/middlewares/bundle-request-middleware.js
++++ b/node_modules/@react-native-harness/bundler-metro/dist/middlewares/bundle-request-middleware.js
+@@ -1,5 +1,6 @@
+ import { getResolvedEntryPointWithoutExtension } from '../entry-point-utils.js';
+ import { HARNESS_REQUEST_KIND_HEADER, } from '../request-kind.js';
++const EXPO_VIRTUAL_ENTRY_BUNDLE = '/.expo/.virtual-metro-entry.bundle';
+ const getRequestKind = (req) => {
+     const header = req.headers[HARNESS_REQUEST_KIND_HEADER];
+     const value = Array.isArray(header) ? header[0] : header;
+@@ -14,7 +15,9 @@ export const getBundleRequestObserverMiddleware = (projectRoot, harnessConfig, r
+             return;
+         }
+         const url = new URL(req.url, 'http://localhost');
+-        if (decodeURIComponent(url.pathname) === expectedPathname) {
++        const pathname = decodeURIComponent(url.pathname);
++        if (pathname === expectedPathname ||
++            pathname === EXPO_VIRTUAL_ENTRY_BUNDLE) {
+             const platform = url.searchParams.get('platform');
+             if (platform) {
+                 reporter.emit({
+diff --git a/node_modules/@react-native-harness/bundler-metro/dist/resolvers/resolver.js b/node_modules/@react-native-harness/bundler-metro/dist/resolvers/resolver.js
+index 1d8e00b..413b7f5 100644
+--- a/node_modules/@react-native-harness/bundler-metro/dist/resolvers/resolver.js
++++ b/node_modules/@react-native-harness/bundler-metro/dist/resolvers/resolver.js
+@@ -1,5 +1,6 @@
+ import { createRequire } from 'node:module';
+ import path from 'node:path';
++import { getResolvedEntryPointWithoutExtension } from '../entry-point-utils.js';
+ import { createHarnessResolver } from './composite-resolver.js';
+ import { createTsConfigResolver } from './tsconfig-resolver.js';
+ const require = createRequire(import.meta.url);
+@@ -10,7 +11,10 @@ const getExtensionlessAbsolutePath = (basePath, relativePath = '') => {
+ };
+ export const createHarnessEntryPointResolver = (harnessConfig) => {
+     const rootPath = path.resolve(process.cwd());
+-    const expectedEntryPoint = getExtensionlessAbsolutePath(rootPath, harnessConfig.entryPoint);
++    const expectedEntryPoint = path.resolve(
++        rootPath,
++        getResolvedEntryPointWithoutExtension(rootPath, harnessConfig.entryPoint)
++    );
+     const resolvedHarnessPath = require.resolve('@react-native-harness/runtime/entry-point');
+     return (context, moduleName, platform) => {
+         void platform;
+diff --git a/node_modules/@react-native-harness/bundler-metro/src/middlewares/bundle-request-middleware.ts b/node_modules/@react-native-harness/bundler-metro/src/middlewares/bundle-request-middleware.ts
+index ff62ac3..2255a07 100644
+--- a/node_modules/@react-native-harness/bundler-metro/src/middlewares/bundle-request-middleware.ts
++++ b/node_modules/@react-native-harness/bundler-metro/src/middlewares/bundle-request-middleware.ts
+@@ -8,6 +8,8 @@ import {
+   type HarnessBundleRequestKind,
+ } from '../request-kind.js';
+ 
++const EXPO_VIRTUAL_ENTRY_BUNDLE = '/.expo/.virtual-metro-entry.bundle';
++
+ const getRequestKind = (
+   req: IncomingMessage
+ ): HarnessBundleRequestKind => {
+@@ -39,8 +41,12 @@ export const getBundleRequestObserverMiddleware = (
+     }
+ 
+     const url = new URL(req.url, 'http://localhost');
++    const pathname = decodeURIComponent(url.pathname);
+ 
+-    if (decodeURIComponent(url.pathname) === expectedPathname) {
++    if (
++      pathname === expectedPathname ||
++      pathname === EXPO_VIRTUAL_ENTRY_BUNDLE
++    ) {
+       const platform = url.searchParams.get('platform');
+ 
+       if (platform) {
+diff --git a/node_modules/@react-native-harness/bundler-metro/src/resolvers/resolver.ts b/node_modules/@react-native-harness/bundler-metro/src/resolvers/resolver.ts
+index 54f48d2..398188c 100644
+--- a/node_modules/@react-native-harness/bundler-metro/src/resolvers/resolver.ts
++++ b/node_modules/@react-native-harness/bundler-metro/src/resolvers/resolver.ts
+@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
+ import path from 'node:path';
+ import type { MetroConfig } from '@react-native/metro-config';
+ import type { Config as HarnessConfig } from '@react-native-harness/config';
++import { getResolvedEntryPointWithoutExtension } from '../entry-point-utils.js';
+ import { createHarnessResolver } from './composite-resolver.js';
+ import { createTsConfigResolver } from './tsconfig-resolver.js';
+ import type { HarnessResolver, MetroResolver } from './types.js';
+@@ -21,9 +22,9 @@ export const createHarnessEntryPointResolver = (
+   harnessConfig: HarnessConfig
+ ): HarnessResolver => {
+   const rootPath = path.resolve(process.cwd());
+-  const expectedEntryPoint = getExtensionlessAbsolutePath(
++  const expectedEntryPoint = path.resolve(
+     rootPath,
+-    harnessConfig.entryPoint
++    getResolvedEntryPointWithoutExtension(rootPath, harnessConfig.entryPoint)
+   );
+   const resolvedHarnessPath = require.resolve(
+     '@react-native-harness/runtime/entry-point'
